@@ -209,7 +209,7 @@ function stop(){
 }
 function reset(){chunks=[];total=0;pending=new Float32Array(0);feats=[];labels=[];floors=[];cutCache=null;
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];$('aOrig').removeAttribute('src');$('aCut').removeAttribute('src');$('dlCut').disabled=$('dlOrig').disabled=true;$('cutInfo').textContent=''}
-function setBtn(){const b=$('recBtn');b.textContent=recording?'■ 停止錄音':'● 開始錄音';b.classList.toggle('stop',recording);$('fileIn').disabled=$('resetBtn').disabled=recording}
+function setBtn(){const b=$('recBtn');b.textContent=recording?'■ 停止錄音':'● 開始錄音';b.classList.toggle('stop',recording);$('fileIn').disabled=recording;$('resetBtn').textContent=recording?'丟掉重錄':'重置'}
 
 function finish(){
   if(!total)return;relabel();renderOut();draw();
@@ -291,7 +291,7 @@ function showErr(m){$('err').hidden=false;$('err').textContent=m}
 function hideErr(){$('err').hidden=true}
 
 $('recBtn').onclick=()=>recording?stop():start();
-$('resetBtn').onclick=()=>{if(recording)return;hideErr();reset();draw()};
+$('resetBtn').onclick=()=>{hideErr();if(recording){chunks=[];total=0;pending=new Float32Array(0);feats=[];labels=[];floors=[];cutCache=null;vad=makeVad(P());t0=performance.now();return}reset();draw()};
 const DEF={pTh:9,pSil:0.6,pPad:150,pHang:220};
 $('defBtn').onclick=()=>{for(const k in DEF)$(k).value=DEF[k];syncOut();if(recording){vad=makeVad(P());return}if(total){relabel();draw();renderOut()}};
 $('fileIn').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value=''};
