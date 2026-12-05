@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>人聲剪輯錄音機</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 冷靜、精準的錄音工具
+   IDEA: 錄音室的盤帶機 — 磁帶持續往前走，人聲段亮起、空白段變暗
+   PICTURE: 持續捲動的即時時間軸 + 整段總覽（剪掉的區段打斜線）
+   COLOUR/TYPE: 深炭黑底、訊號綠為人聲、琥珀為剪除；Space Grotesk 數字 + Noto Sans TC
+   LAYOUT: 上方大計時器與狀態，中間時間軸，下方參數與匯出 */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5f2,#111312);--panel:light-dark(#ffffff,#1a1d1b);--ink:light-dark(#141614,#eef1ec);
+--mute:light-dark(#6b716b,#8d958d);--line:light-dark(#dfe3dc,#2a2f2b);
+--voice:light-dark(#0a9b5a,#3ee08a);--quiet:light-dark(#c3c9c1,#3a403b);--cut:light-dark(#d97706,#f5a524);--rec:#e5484d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:"Space Grotesk","Noto Sans TC",monospace;font-variant-numeric:tabular-nums}
+.wrap{max-width:1100px;margin:0 auto;padding:clamp(16px,3vw,36px) max(4vw,14px)}
+button,input,select{font:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.1;margin:0;font-weight:700}
+.sub{color:var(--mute);margin:4px 0 0;font-size:14px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.clock{font-size:clamp(40px,9vw,72px);font-weight:600;line-height:1;letter-spacing:-.02em}
+.stats{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:10px;color:var(--mute);font-size:14px}
+.stats b{color:var(--ink);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;font-weight:700;font-size:15px;background:var(--quiet);color:var(--ink);transition:background .15s}
+.pill i{width:10px;height:10px;border-radius:50%;background:currentColor;opacity:.7}
+.pill.on{background:var(--voice);color:#04140b}
+.ctrl{display:flex;flex-direction:column;gap:10px;align-items:stretch}
+.btn{min-height:48px;padding:0 20px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;cursor:pointer}
+.btn:focus-visible{outline:3px solid var(--voice);outline-offset:2px}
+.btn.rec{background:var(--rec);border-color:var(--rec);color:#fff;font-size:17px;min-width:150px}
+.btn.rec.stop{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:600px){.top{grid-template-columns:1fr}.ctrl{flex-direction:row;flex-wrap:wrap}.ctrl .btn{flex:1}}
+</style>
+<header>
+  <div><h1>人聲剪輯錄音機</h1><p class="sub">錄音時即時判斷人聲 / 非人聲，匯出時自動剪掉過長的空白。</p></div>
+  <span id="state" class="pill"><i></i><span id="stateTxt">待機</span></span>
+</header>
+<section class="top">
+  <div>
+    <div id="clock" class="clock num">00:00.0</div>
+    <div class="stats num">
+      <span>人聲 <b id="sVoice">0.0s</b></span>
+      <span>非人聲 <b id="sQuiet">0.0s</b></span>
+      <span>剪後長度 <b id="sOut">0.0s</b></span>
+      <span>環境噪音 <b id="sFloor">–</b></span>
+    </div>
+  </div>
+  <div class="ctrl">
+    <button id="recBtn" class="btn rec">● 開始錄音</button>
+    <label class="btn" style="display:flex;align-items:center;justify-content:center" for="fileIn">載入音檔</label>
+    <input id="fileIn" type="file" accept="audio/*" hidden>
+  </div>
+</section>
+
+<style>
+.tl{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.tl h2{font-size:14px;font-weight:500;color:var(--mute);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cv{position:relative;width:100%;border-radius:10px;overflow:hidden;background:light-dark(#eef0ec,#0c0e0d)}
+.cv canvas{display:block;width:100%;height:100%}
+#live{height:180px}#ovw{height:84px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+</style>
+<section class="tl">
+  <h2><span>即時時間軸</span><span class="num" id="winLbl"></span></h2>
+  <div class="cv" id="live"><canvas id="cvLive"></canvas></div>
+  <h2 style="margin-top:14px"><span>整段總覽</span><span>斜線區 = 匯出時會剪掉</span></h2>
+  <div class="cv" id="ovw"><canvas id="cvOvw"></canvas></div>
+  <div class="legend"><span style="--c:var(--voice)">人聲</span><span style="--c:var(--quiet)">非人聲</span><span style="--c:var(--cut)">剪除區段</span></div>
+</section>
+
+<style>
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.card h3{margin:0 0 10px;font-size:17px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:10px 0;font-size:14px}
+.row output{text-align:right;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--voice);height:32px}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+audio{width:100%;margin:6px 0 10px}
+.lbl{font-size:13px;color:var(--mute)}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.acts .btn{flex:1}
+.btn.go{background:var(--voice);border-color:var(--voice);color:#04140b}
+.err{color:var(--rec);font-size:14px;margin-top:10px}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+</style>
+<div class="grid2">
+  <section class="card">
+    <h3>偵測參數</h3>
+    <div class="row"><label for="pTh">人聲靈敏度</label><input id="pTh" type="range" min="4" max="20" step="1" value="9"><output class="num" id="oTh"></output></div>
+    <div class="row"><label for="pSil">剪除門檻</label><input id="pSil" type="range" min="0.2" max="3" step="0.1" value="0.6"><output class="num" id="oSil"></output></div>
+    <div class="row"><label for="pPad">保留前後緩衝</label><input id="pPad" type="range" min="0" max="500" step="10" value="150"><output class="num" id="oPad"></output></div>
+    <div class="row"><label for="pHang">人聲延續</label><input id="pHang" type="range" min="60" max="600" step="20" value="220"><output class="num" id="oHang"></output></div>
+    <p class="hint">靈敏度 = 比環境噪音高幾 dB 才算人聲（數字越小越敏感）。剪除門檻 = 非人聲要連續超過這麼久才剪。錄完後調參數會即時重算。</p>
+  </section>
+  <section class="card">
+    <h3>試聽與匯出</h3>
+    <div class="lbl">原始錄音</div><audio id="aOrig" controls></audio>
+    <div class="lbl">剪掉非人聲後 <span class="num" id="cutInfo"></span></div><audio id="aCut" controls></audio>
+    <div class="acts">
+      <button id="dlCut" class="btn go" disabled>下載剪輯版 WAV</button>
+      <button id="dlOrig" class="btn" disabled>下載原始 WAV</button>
+    </div>
+    <div id="err" class="err" hidden></div>
+  </section>
+</div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const FR=0.02; // 20ms frame
+let sr=48000, frameLen=960;
+let chunks=[], total=0, pending=new Float32Array(0);
+let feats=[], labels=[], floors=[];
+let ctx=null, stream=null, proc=null, src=null, recording=false, t0=0, raf=0, vad=null;
+let urls=[], cutCache=null;
+
+const P=()=>({th:+$('pTh').value,sil:+$('pSil').value,pad:+$('pPad').value/1000,hang:+$('pHang').value/1000});
+function syncOut(){const p=P();$('oTh').value=p.th+' dB';$('oSil').value=p.sil.toFixed(1)+' s';$('oPad').value=Math.round(p.pad*1000)+' ms';$('oHang').value=Math.round(p.hang*1000)+' ms'}
+
+// ---- VAD：自適應噪音底 + 能量門檻 + 過零率 + 起始確認 + 延續 ----
+function makeVad(p){
+  let floor=null,run=0,hang=0,active=false;const hangF=Math.round(p.hang/FR);
+  return f=>{
+    if(floor===null)floor=Math.min(f.db,-45);
+    if(f.db<floor)floor=floor*0.8+f.db*0.2;
+    else if(!active)floor+=0.03; // 噪音底緩慢上升，適應環境變化
+    floor=Math.max(floor,-90);
+    const v=f.db>floor+p.th&&f.db>-62&&f.zcr<0.42;
+    run=v?run+1:0;
+    if(run>=3){active=true;hang=hangF}
+    else if(active){if(v)hang=hangF;else if(--hang<=0)active=false}
+    return{active,floor};
+  };
+}
+function feat(buf){let s=0,z=0;for(let i=0;i<buf.length;i++){s+=buf[i]*buf[i];if(i&&(buf[i]>=0)!==(buf[i-1]>=0))z++}
+  const rms=Math.sqrt(s/buf.length);return{db:20*Math.log10(rms+1e-9),zcr:z/buf.length}}
+function relabel(){const v=makeVad(P());labels=[];floors=[];for(const f of feats){const r=v(f);labels.push(r.active);floors.push(r.floor)}cutCache=null}
+
+// ---- 剪輯區段計算 ----
+function cutRanges(){ // 回傳要剪掉的 [startFrame,endFrame)
+  const p=P(),minF=Math.round(p.sil/FR),padF=Math.round(p.pad/FR),n=labels.length,out=[];
+  let i=0;while(i<n){if(labels[i]){i++;continue}let j=i;while(j<n&&!labels[j])j++;
+    if(j-i>=minF){const a=i===0?0:i+padF,b=j===n?n:j-padF;if(b>a)out.push([a,b])}i=j}
+  return out;
+}
+function keepSamples(){
+  if(cutCache)return cutCache;
+  const all=concat(),cuts=cutRanges(),keep=[];let pos=0;
+  for(const[a,b]of cuts){const s=a*frameLen,e=Math.min(b*frameLen,all.length);if(s>pos)keep.push([pos,s]);pos=e}
+  if(pos<all.length)keep.push([pos,all.length]);
+  let len=keep.reduce((t,[a,b])=>t+b-a,0);const out=new Float32Array(len),fade=Math.round(sr*0.008);let o=0;
+  keep.forEach(([a,b],k)=>{const seg=all.subarray(a,b);out.set(seg,o);
+    if(k>0)for(let i=0;i<fade&&i<seg.length;i++)out[o+i]*=i/fade;
+    if(k<keep.length-1)for(let i=0;i<fade&&i<seg.length;i++)out[o+seg.length-1-i]*=i/fade;
+    o+=seg.length});
+  return cutCache=out;
+}
+function concat(){if(chunks.length===1)return chunks[0];const a=new Float32Array(total);let o=0;for(const c of chunks){a.set(c,o);o+=c.length}chunks=[a];return a}
+
+function wav(samples){const b=new ArrayBuffer(44+samples.length*2),v=new DataView(b);
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+samples.length*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,samples.length*2,true);
+  for(let i=0;i<samples.length;i++){const s=Math.max(-1,Math.min(1,samples[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}
+  return new Blob([b],{type:'audio/wav'})}
+
+// ---- 錄音 ----
+function ingest(buf){
+  const merged=new Float32Array(pending.length+buf.length);merged.set(pending);merged.set(buf,pending.length);
+  let i=0;for(;i+frameLen<=merged.length;i+=frameLen){const f=feat(merged.subarray(i,i+frameLen));feats.push(f);const r=vad(f);labels.push(r.active);floors.push(r.floor)}
+  pending=merged.slice(i);
+}
+async function start(){
+  hideErr();
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false}})}
+  catch(e){return showErr('無法使用麥克風：'+e.message+'（請用 Chrome / Safari 直接開啟此檔案，並允許麥克風權限）')}
+  ctx=new (window.AudioContext||window.webkitAudioContext)();sr=ctx.sampleRate;frameLen=Math.round(sr*FR);
+  reset();vad=makeVad(P());
+  src=ctx.createMediaStreamSource(stream);proc=ctx.createScriptProcessor(2048,1,1);
+  proc.onaudioprocess=e=>{if(!recording)return;const d=new Float32Array(e.inputBuffer.getChannelData(0));chunks.push(d);total+=d.length;ingest(d)};
+  const mute=ctx.createGain();mute.gain.value=0;src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
+  recording=true;t0=performance.now();setBtn();loop();
+}
+function stop(){
+  recording=false;cancelAnimationFrame(raf);
+  try{proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());ctx.close()}catch(e){}
+  setBtn();finish();
+}
+function reset(){chunks=[];total=0;pending=new Float32Array(0);feats=[];labels=[];floors=[];cutCache=null;
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];$('aOrig').removeAttribute('src');$('aCut').removeAttribute('src');$('dlCut').disabled=$('dlOrig').disabled=true;$('cutInfo').textContent=''}
+function setBtn(){const b=$('recBtn');b.textContent=recording?'■ 停止錄音':'● 開始錄音';b.classList.toggle('stop',recording);$('fileIn').disabled=recording}
+
+function finish(){
+  if(!total)return;relabel();renderOut();draw();
+}
+function renderOut(){
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  const all=concat(),cut=keepSamples();
+  const uo=URL.createObjectURL(wav(all)),uc=URL.createObjectURL(wav(cut));urls.push(uo,uc);
+  $('aOrig').src=uo;$('aCut').src=uc;$('dlCut').disabled=$('dlOrig').disabled=false;
+  $('cutInfo').textContent=`· ${fmt(all.length/sr)} → ${fmt(cut.length/sr)}（剪掉 ${Math.round((1-cut.length/all.length)*100)}%）`;
+  stats();
+}
+function dl(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`};
+
+// ---- 載入音檔（沒有麥克風權限時也能測） ----
+async function loadFile(file){
+  hideErr();
+  try{const ac=new (window.AudioContext||window.webkitAudioContext)();const ab=await ac.decodeAudioData(await file.arrayBuffer());
+    sr=ab.sampleRate;frameLen=Math.round(sr*FR);reset();
+    const ch=ab.getChannelData(0),mono=new Float32Array(ch.length);mono.set(ch);
+    if(ab.numberOfChannels>1){const c2=ab.getChannelData(1);for(let i=0;i<mono.length;i++)mono[i]=(mono[i]+c2[i])/2}
+    chunks=[mono];total=mono.length;
+    for(let i=0;i+frameLen<=mono.length;i+=frameLen)feats.push(feat(mono.subarray(i,i+frameLen)));
+    ac.close();finish();
+  }catch(e){showErr('無法解析音檔：'+e.message)}
+}
+
+// ---- 畫面 ----
+const fmt=s=>{const m=Math.floor(s/60),r=s-m*60;return String(m).padStart(2,'0')+':'+r.toFixed(1).padStart(4,'0')};
+function stats(){
+  const v=labels.filter(Boolean).length*FR,n=labels.length*FR;
+  $('sVoice').textContent=v.toFixed(1)+'s';$('sQuiet').textContent=(n-v).toFixed(1)+'s';
+  const cutF=cutRanges().reduce((t,[a,b])=>t+b-a,0);$('sOut').textContent=((labels.length-cutF)*FR).toFixed(1)+'s';
+  const fl=floors[floors.length-1];$('sFloor').textContent=fl==null?'–':fl.toFixed(0)+' dB';
+  const on=!!labels[labels.length-1]&&recording;$('state').classList.toggle('on',on);
+  $('stateTxt').textContent=recording?(on?'人聲':'非人聲'):(total?'已停止':'待機');
+}
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function sizeCv(c){const r=c.parentElement.getBoundingClientRect(),d=devicePixelRatio||1;
+  if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}
+  const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);return[g,r.width,r.height]}
+const yOf=(db,H)=>H-Math.max(0,Math.min(1,(db+70)/70))*(H-8);
+
+function drawLive(now){
+  const[g,W,H]=sizeCv($('cvLive'));const pps=W<520?60:90,win=W/pps;
+  const end=Math.max(now,win),start=end-win,cV=css('--voice'),cQ=css('--quiet'),cC=css('--cut'),cM=css('--mute');
+  g.clearRect(0,0,W,H);
+  const cuts=recording?[]:cutRanges();g.fillStyle=cC;g.globalAlpha=.15;
+  for(const[a,b]of cuts){const x0=(a*FR-start)*pps,x1=(b*FR-start)*pps;if(x1>0&&x0<W)g.fillRect(x0,0,x1-x0,H)}
+  g.globalAlpha=1;
+  // 刻度
+  g.fillStyle=cM;g.font='11px "Space Grotesk",sans-serif';const step=W<520?2:1;
+  for(let s=Math.ceil(start/step)*step;s<=end;s+=step){const x=(s-start)*pps;g.globalAlpha=.25;g.fillRect(x,0,1,H);g.globalAlpha=.8;g.fillText(fmt(s).replace(/\.\d$/,''),x+3,12)}
+  g.globalAlpha=1;
+  const i0=Math.max(0,Math.floor(start/FR)),bw=Math.max(1,FR*pps-.4);
+  for(let i=i0;i<feats.length;i++){const x=(i*FR-start)*pps;if(x>W)break;const y=yOf(feats[i].db,H);g.fillStyle=labels[i]?cV:cQ;g.fillRect(x,y,bw,H-y)}
+  // 門檻線
+  const p=P();g.strokeStyle=cC;g.setLineDash([4,4]);g.beginPath();
+  for(let i=i0;i<floors.length;i++){const x=(i*FR-start)*pps,y=yOf(floors[i]+p.th,H);i===i0?g.moveTo(x,y):g.lineTo(x,y)}
+  g.stroke();g.setLineDash([]);
+  if(recording){const x=(now-start)*pps;g.fillStyle=css('--rec');g.fillRect(x-1,0,2,H)}
+  $('winLbl').textContent=`顯示最近 ${Math.round(win)} 秒 · 虛線 = 人聲門檻`;
+}
+function drawOvw(){
+  const[g,W,H]=sizeCv($('cvOvw'));g.clearRect(0,0,W,H);const n=feats.length;if(!n)return;
+  const cV=css('--voice'),cQ=css('--quiet'),cC=css('--cut');const fpp=n/W;
+  for(let x=0;x<W;x++){const a=Math.floor(x*fpp),b=Math.max(a+1,Math.floor((x+1)*fpp));let mx=-120,v=false;
+    for(let i=a;i<b&&i<n;i++){if(feats[i].db>mx)mx=feats[i].db;if(labels[i])v=true}
+    const y=yOf(mx,H);g.fillStyle=v?cV:cQ;g.fillRect(x,y,1,H-y)}
+  if(!recording){for(const[a,b]of cutRanges()){const x0=a/fpp,x1=b/fpp;g.save();g.beginPath();g.rect(x0,0,x1-x0,H);g.clip();
+    g.fillStyle=cC;g.globalAlpha=.18;g.fillRect(x0,0,x1-x0,H);g.globalAlpha=.7;g.strokeStyle=cC;g.lineWidth=1.2;
+    for(let s=x0-H;s<x1;s+=7){g.beginPath();g.moveTo(s,H);g.lineTo(s+H,0);g.stroke()}g.restore()}}
+}
+function draw(){const now=recording?(performance.now()-t0)/1000:feats.length*FR;$('clock').textContent=fmt(now);drawLive(now);drawOvw();stats()}
+function loop(){draw();if(recording)raf=requestAnimationFrame(loop)}
+
+function showErr(m){$('err').hidden=false;$('err').textContent=m}
+function hideErr(){$('err').hidden=true}
+
+$('recBtn').onclick=()=>recording?stop():start();
+$('fileIn').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value=''};
+$('dlCut').onclick=()=>dl(wav(keepSamples()),`voice-trimmed-${stamp()}.wav`);
+$('dlOrig').onclick=()=>dl(wav(concat()),`voice-original-${stamp()}.wav`);
+let tmr=0;
+for(const id of['pTh','pSil','pPad','pHang'])$(id).addEventListener('input',()=>{syncOut();
+  if(recording){if(id==='pTh'||id==='pHang')vad=makeVad(P());return}
+  if(!total)return;relabel();draw();clearTimeout(tmr);tmr=setTimeout(renderOut,250)});
+const ro=new ResizeObserver(()=>{if(!recording)draw()});ro.observe($('live'));ro.observe($('ovw'));
+syncOut();draw();
+}
+</script>
+</body>
+</html>
