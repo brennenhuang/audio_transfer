@@ -60,6 +60,7 @@ h1{font-size:clamp(24px,4vw,34px);line-height:1.1;margin:0;font-weight:700}
       <span>剪後長度 <b id="sOut">0.0s</b></span>
       <span>環境噪音 <b id="sFloor">–</b></span>
     </div>
+    <div id="err" class="err" hidden></div>
   </div>
   <div class="ctrl">
     <button id="recBtn" class="btn rec">● 開始錄音</button>
@@ -120,7 +121,6 @@ audio{width:100%;margin:6px 0 10px}
       <button id="dlCut" class="btn go" disabled>下載剪輯版 WAV</button>
       <button id="dlOrig" class="btn" disabled>下載原始 WAV</button>
     </div>
-    <div id="err" class="err" hidden></div>
   </section>
 </div>
 </div>
@@ -202,6 +202,20 @@ async function start(){
   const mute=ctx.createGain();mute.gain.value=0;src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
   recording=true;t0=performance.now();setBtn();loop();
 }
+async function revive(){
+  if(!recording||document.hidden)return;
+  try{if(ctx.state!=='running')await ctx.resume()}catch(e){}
+  const tr=stream&&stream.getAudioTracks()[0];
+  if(!tr||tr.readyState==='ended'||tr.muted){
+    try{const ns=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false}});
+      try{src.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop());stream=ns;src=ctx.createMediaStreamSource(ns);src.connect(proc)}
+    catch(e){showErr('回到前景後無法重新取得麥克風：'+e.message);return}
+  }
+  showErr('切到背景時 iPhone 會暫停收音，那段時間不會錄到；已自動接續錄音。');setTimeout(hideErr,5000);
+  cancelAnimationFrame(raf);loop();
+}
+document.addEventListener('visibilitychange',revive);
+window.addEventListener('pageshow',revive);
 function stop(){
   recording=false;cancelAnimationFrame(raf);
   try{proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());ctx.close()}catch(e){}
@@ -248,7 +262,8 @@ function stats(){
   const on=!!labels[labels.length-1]&&recording;$('state').classList.toggle('on',on);
   $('stateTxt').textContent=recording?(on?'人聲':'非人聲'):(total?'已停止':'待機');
 }
-function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+function css(n){probe.style.color='var('+n+')';return getComputedStyle(probe).color}
 function sizeCv(c){const r=c.parentElement.getBoundingClientRect(),d=devicePixelRatio||1;
   if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}
   const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);return[g,r.width,r.height]}
@@ -284,7 +299,7 @@ function drawOvw(){
     g.fillStyle=cC;g.globalAlpha=.18;g.fillRect(x0,0,x1-x0,H);g.globalAlpha=.7;g.strokeStyle=cC;g.lineWidth=1.2;
     for(let s=x0-H;s<x1;s+=7){g.beginPath();g.moveTo(s,H);g.lineTo(s+H,0);g.stroke()}g.restore()}}
 }
-function draw(){const now=recording?(performance.now()-t0)/1000:feats.length*FR;$('clock').textContent=fmt(now);drawLive(now);drawOvw();stats()}
+function draw(){const now=recording?total/sr:feats.length*FR;$('clock').textContent=fmt(now);drawLive(now);drawOvw();stats()}
 function loop(){draw();if(recording)raf=requestAnimationFrame(loop)}
 
 function showErr(m){$('err').hidden=false;$('err').textContent=m}
